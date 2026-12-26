@@ -1,0 +1,7 @@
+bin/
+__pycache__/
+.pio/
+.vscode/
+*.db*
+.env*
+terminal/monitor

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>温控实验台 · Edge Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f5;color:#132e3b;font:15px "Microsoft YaHei",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 24px}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:27px;margin:0}h2{font-size:16px;margin:0 0 12px}p{color:#526975;line-height:1.65;margin:7px 0}
+header{margin-bottom:22px}small{font:14px Consolas;color:#55757f}
+section{background:white;padding:23px 26px;border:1px solid #d6e1e4;border-radius:12px}
+.grid{display:grid;grid-template-columns:1.7fr 1fr;gap:16px;margin-bottom:16px}
+.screen{background:#103a41;color:#baf6e7;padding:18px 22px;border-radius:7px;margin-bottom:12px}
+.screen span{font: bold 36px Consolas,monospace}.screen em{font:16px "Microsoft YaHei";color:#fff}
+button{font:inherit;padding:8px 13px;background:#f6fafb;border:1px solid #b2c6cb;color:#274554;border-radius:7px;cursor:pointer}
+button:hover{background:#daf3ee}button:focus-visible{outline:3px solid #00886d}
+#link{background:#155965;color:#fff}#link.off{background:#a24618}
+#state{font-weight:bold}.bad{color:#ae4016}.ok{color:#007b60}
+canvas{width:100%;height:140px;display:block}
+label{display:grid;grid-template-columns:85px 1fr 70px;gap:8px;margin:15px 0;align-items:center}
+input{min-width:0;width:100%;accent-color:#007d71}nav{justify-content:flex-start}
+dl{display:grid;grid-template-columns:1fr auto;gap:16px;margin:14px 0 24px}dd{margin:0;font: bold 21px Consolas}dt{color:#506570}
+footer{margin-top:14px;font:14px Consolas;color:#506570}
+@media(max-width:780px){.grid{grid-template-columns:1fr}main{padding:16px}section{padding:16px}.screen span{font-size:26px}}
+</style>
+<main>
+<header><h1>环境监测与边缘网关</h1><small>WSL / FreeRTOS POSIX · 软件仿真</small></header>
+<div class="grid">
+<section>
+<div class="row"><h2>温控终端 · Modbus RTU</h2><b id="state">连接中</b></div>
+<div class="screen"><div class="row"><span id="temp">—</span><span id="hum">—</span><em id="fan"></em></div></div>
+<p>温度曲线 · 最近 60 次采样　红线 30°C 启动，蓝线 28°C 停止</p>
+<canvas width="1000" height="280"></canvas>
+<label>模拟温度<input type="range" id="t" min="150" max="400" value="245"><output id="tv"></output></label>
+<label>相对湿度<input type="range" id="h" min="0" max="1000" value="550"><output id="hv"></output></label>
+<nav><button data-t="335">高温</button><button data-t="290">回落至 29°C</button><button data-t="-999">模拟故障</button><button data-t="245">恢复正常</button></nav>
+</section>
+<section>
+<h2>数据上报 · MQTT</h2>
+<p id="connection">连接中</p>
+<dl><dt>本次采集</dt><dd id="total">—</dd><dt>等待回执</dt><dd id="pending">—</dd><dt>重复投递已去重</dt><dd id="dups">—</dd></dl>
+<button id="link">暂停接收</button>
+<p>暂停后本地继续采集，恢复时按序补传。</p>
+<hr style="border:0;border-top:1px solid #dce6e7;margin:24px 0">
+<h2>第二设备 · Modbus TCP</h2>
+<div class="row"><strong id="tcp">—</strong><small id="age"></small></div>
+<p id="error" role="alert"></p>
+</section>
+</div>
+<footer>FreeRTOS / PTY + TCP → C++17 → SQLite WAL → Mosquitto → ACK</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+let connected=true;
+function chart(data){
+  const c=document.querySelector('canvas').getContext('2d');
+  c.clearRect(0,0,1000,280);
+  const y=t=>260-(t-15)*9.5;
+  c.font='22px Consolas';
+  for(const v of [20,25,28,30,35,40]){
+    c.fillStyle='#536c78';c.fillText(v,0,y(v)+7);
+    c.strokeStyle=v==30?'#cb6a45':v==28?'#579ddb':'#e2eaed';
+    c.lineWidth=2;c.beginPath();c.moveTo(45,y(v));c.lineTo(998,y(v));c.stroke();
+  }
+  c.lineWidth=5;c.strokeStyle='#008573';c.beginPath();
+  data.forEach((v,i)=>{if(v!==null){
+    const x=50+(60-data.length+i)*16;
+    if(i===0||data[i-1]===null)c.moveTo(x,y(v));else c.lineTo(x,y(v));
+  }});
+  c.stroke();
+}
+function showInputs(){
+  el('tv').value=(el('t').value/10).toFixed(1)+' °C';
+  el('hv').value=(el('h').value/10).toFixed(1)+' %';
+}
+async function submit(payload){
+  const response=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(!response.ok)el('error').textContent='设置未保存';
+}
+for(const id of ['t','h']){
+  el(id).oninput=showInputs;
+  el(id).onchange=()=>submit({t:+el('t').value,h:+el('h').value});
+}
+document.querySelectorAll('[data-t]').forEach(button=>button.onclick=()=>{
+  const t=Number(button.dataset.t);
+  if(t!==-999)el('t').value=t;
+  showInputs();submit({t,h:+el('h').value});
+});
+el('link').onclick=()=>submit({link:!connected});
+async function poll(){
+  try {
+    const data=await (await fetch('/status')).json();
+    const a=data.devices[1], b=data.devices[2];
+    const active=a&&a.age<2;
+    el('temp').textContent=active&&a.state!==2?a.t.toFixed(1)+' °C':'— °C';
+    el('hum').textContent=active&&a.state!==2?a.h.toFixed(1)+' %':'— %';
+    el('state').textContent=active?['正常','高温告警','传感器故障'][a.state]:'离线';
+    el('state').className=active&&!a.state?'ok':'bad';
+    el('fan').textContent=active?(a.fan?'风扇已开启':'风扇已关闭'):'状态未知';
+    el('total').textContent=data.total;
+    el('pending').textContent=data.pending;
+    el('dups').textContent=data.duplicates;
+    connected=data.link;
+    el('connection').textContent=connected?'接收端已启用':'接收端暂停 · 本地缓存中';
+    el('connection').className=connected?'ok':'bad';
+    el('link').textContent=connected?'暂停接收':'恢复接收';
+    el('link').className=connected?'':'off';
+    el('tcp').textContent=b&&b.age<2?'在线 · '+b.t.toFixed(1)+' °C':'离线';
+    el('age').textContent=b?b.age.toFixed(1)+' s':'';
+    el('error').textContent='';chart(data.history);
+  }catch(e){el('error').textContent='连接中断，请检查本地网关';el('state').textContent='连接中断'}
+  setTimeout(poll,350);
+}
+showInputs();poll();
+</script></html>

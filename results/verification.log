@@ -1,0 +1,9 @@
+PASS malformed payloads ignored, exact replay acknowledged, conflicting ID rejected
+PASS RTU: bad CRC ignored, illegal address exception, noisy split frame recovered
+PASS RTU + TCP: fan hysteresis, humidity, alarm, fault and recovery
+PASS gateway restart while collector offline, persisted rows: 10
+PASS lost ACK: receiver deduplicated replay
+PASS every pre-restart pending row matched by ID and payload
+PASS TCP device stopped and recovered while RTU remained active
+PASS MQTT broker offline and restarted: automatic reconnect, backlog drained
+PASS complete ordered replay, both sources matched: 94
